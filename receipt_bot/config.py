@@ -24,6 +24,8 @@ class Config:
     backup_url: str = ''
     backup_key: str = ''
     data: Path = ROOT / 'data'
+    batch_start_menu_key: str = 'start_batch'
+    batch_finish_menu_key: str = 'finish_batch'
 
     @classmethod
     def load(cls):
@@ -45,6 +47,8 @@ class Config:
             backup_model=get('LLM_MODEL_BACKUP'),
             backup_url=get('LLM_API_HOST_BACKUP', get('LLM_API_HOST')).rstrip('/'),
             backup_key=get('LLM_API_KEY_BACKUP', get('LLM_API_KEY')),
+            batch_start_menu_key=get('LARK_BATCH_START_MENU_KEY', 'start_batch'),
+            batch_finish_menu_key=get('LARK_BATCH_FINISH_MENU_KEY', 'finish_batch'),
         )
         missing = [key for key, value in {
             'LARK_APP_ID': config.app_id, 'LARK_APP_SECRET': config.app_secret,

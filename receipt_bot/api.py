@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import logging
 from pathlib import Path
 import time
+from urllib.parse import quote
 import uuid
 
 import httpx
@@ -114,7 +115,6 @@ class LarkAPI:
         return {'Authorization': 'Bearer ' + self.authenticate()}
 
     def download(self, message_id, file_key, kind, destination: Path):
-        from urllib.parse import quote
         route = '/open-apis/im/v1/messages/' + quote(message_id, safe='') + '/resources/' + quote(file_key, safe='')
         destination.parent.mkdir(parents=True, exist_ok=True)
         temp = destination.with_suffix('.part')
@@ -145,11 +145,22 @@ class LarkAPI:
         return self._check(response)['data']['file_key']
 
     def reply(self, message_id, kind, content, phase):
-        from urllib.parse import quote
-        # Stable UUID protects short-lived retries from creating duplicate replies.
-        identity = str(uuid.uuid5(uuid.NAMESPACE_URL, message_id + ':' + phase))
         route = '/open-apis/im/v1/messages/' + quote(message_id, safe='') + '/reply'
-        payload = {'msg_type': kind, 'content': json.dumps(content, ensure_ascii=False), 'uuid': identity}
+        return self._send_message(route, kind, content, message_id + ':' + phase)['message_id']
+
+    def send_private(self, recipient, kind, content, phase):
+        route = '/open-apis/im/v1/messages?receive_id_type=open_id'
+        return self._send_message(route, kind, content, recipient + ':' + phase, receive_id=recipient)
+
+    def update_card(self, message_id, card):
+        route = '/open-apis/im/v1/messages/' + quote(message_id, safe='')
+        response = self.client.patch(route, headers=self.headers(), json={'content': json.dumps(card, ensure_ascii=False)})
+        self._check(response)
+
+    def _send_message(self, route, kind, content, phase, **fields):
+        # Stable UUID protects short-lived retries from creating duplicate messages.
+        identity = str(uuid.uuid5(uuid.NAMESPACE_URL, phase))
+        payload = {**fields, 'msg_type': kind, 'content': json.dumps(content, ensure_ascii=False), 'uuid': identity}
         for attempt in range(3):
             try:
                 response = self.client.post(route, headers=self.headers(), json=payload)
@@ -157,7 +168,10 @@ class LarkAPI:
                     if attempt < 2:
                         time.sleep(2 ** attempt)
                         continue
-                return self._check(response)['data'].get('message_id', '')
+                data = self._check(response).get('data') or {}
+                if not data.get('message_id'):
+                    raise UserError('Lark 未确认消息已发送，请稍后重试。')
+                return data
             except (httpx.TimeoutException, httpx.NetworkError):
                 if attempt == 2:
                     raise UserError('文件回传暂时失败，请稍后发送“重试”。') from None
